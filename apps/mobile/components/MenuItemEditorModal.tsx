@@ -135,6 +135,16 @@ type MenuRow = {
   standard_food_code: string | null;
 };
 
+export type MenuItemEditorSavedPayload = {
+  menuItemId: string;
+  restaurantId: string;
+  name: string;
+  gramsPerServing: number;
+  protein_per_100g: number | null;
+  fat_per_100g: number | null;
+  carbs_per_100g: number | null;
+};
+
 type Props = {
   visible: boolean;
   state: MenuItemEditorState | null;
@@ -144,7 +154,7 @@ type Props = {
   mealTypeForLog: MealType;
   snapshotRestaurantId: string | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (saved?: MenuItemEditorSavedPayload) => Promise<void>;
   onToast: (message: string) => void;
   onOutboxChanged?: () => void | Promise<void>;
   /** Web の「文科省成分表で検索」: モーダルを閉じて成分表タブへ誘導 */
@@ -464,6 +474,24 @@ export function MenuItemEditorModal({
     sharedBarcode,
     standardFoodCode,
   ]);
+
+  const buildSavedPayload = useCallback(
+    (
+      menuItemId: string,
+      restaurantId: string,
+      data: ReturnType<typeof buildMenuPayload>
+    ): MenuItemEditorSavedPayload => ({
+      menuItemId,
+      restaurantId,
+      name: data.name.trim(),
+      gramsPerServing:
+        Number.isFinite(data.default_grams) && data.default_grams > 0 ? data.default_grams : 100,
+      protein_per_100g: data.protein_per_100g,
+      fat_per_100g: data.fat_per_100g,
+      carbs_per_100g: data.carbs_per_100g,
+    }),
+    []
+  );
 
   /** メニュー共有 QR（Web の ItemDrawer と同じペイロード） */
   const shareQrImportItem = useMemo((): MenuShareImportItem | null => {
@@ -928,25 +956,29 @@ export function MenuItemEditorModal({
       }
       onToast("メニューに登録しました");
       onClose();
-      await onSaved();
+      await onSaved(buildSavedPayload(String(menuId), registerRestaurantId, data));
       return;
     }
 
-    const { error } = await supabase.from("menu_items").insert({
-      user_id: userId,
-      restaurant_id: registerRestaurantId,
-      name: data.name,
-      protein_per_100g: data.protein_per_100g,
-      fat_per_100g: data.fat_per_100g,
-      carbs_per_100g: data.carbs_per_100g,
-      default_grams: data.default_grams,
-      rank: data.rank,
-      notes: data.notes,
-      group_name: groupNameTrim,
-      group_order: groupOrder,
-      shared_barcode: data.shared_barcode,
-      standard_food_code: data.standard_food_code,
-    });
+    const { data: inserted, error } = await supabase
+      .from("menu_items")
+      .insert({
+        user_id: userId,
+        restaurant_id: registerRestaurantId,
+        name: data.name,
+        protein_per_100g: data.protein_per_100g,
+        fat_per_100g: data.fat_per_100g,
+        carbs_per_100g: data.carbs_per_100g,
+        default_grams: data.default_grams,
+        rank: data.rank,
+        notes: data.notes,
+        group_name: groupNameTrim,
+        group_order: groupOrder,
+        shared_barcode: data.shared_barcode,
+        standard_food_code: data.standard_food_code,
+      })
+      .select("id")
+      .single();
 
     setBusy(false);
     if (error) {
@@ -955,12 +987,17 @@ export function MenuItemEditorModal({
       onToast(`メニュー登録に失敗しました: ${mapped}`);
       return;
     }
+    if (!inserted?.id) {
+      setFormError("メニューの追加に失敗しました");
+      return;
+    }
     onToast("メニューに登録しました");
     onClose();
-    await onSaved();
+    await onSaved(buildSavedPayload(inserted.id, registerRestaurantId, data));
   }, [
     name,
     buildMenuPayload,
+    buildSavedPayload,
     state,
     applyMenuUpdate,
     onClose,

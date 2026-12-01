@@ -72,6 +72,11 @@ import type { FavoriteMenuItemPayload } from "../lib/fetch-favorite-groups-paylo
 import { getIsOnline, isTransientNetworkError } from "../lib/network";
 import { getOrCreateSnapshotRestaurant } from "../lib/get-or-create-snapshot-restaurant";
 import { writePfcTargetSnapshot } from "../lib/pfc-target-snapshot-write";
+import {
+  consumeTodayCartHandoff,
+  mergeCartLineIntoMap,
+} from "../lib/today-cart-handoff";
+import { useFocusEffect } from "expo-router";
 
 type UserSettingsState = {
   diet_phase: DietPhase;
@@ -211,6 +216,30 @@ export function TodayScreen() {
   const showToast = useCallback((message: string) => {
     setToast(message);
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let cancelled = false;
+      void (async () => {
+        const handoff = await consumeTodayCartHandoff(userId);
+        if (cancelled || !handoff || handoff.lines.length === 0) return;
+        setCartMealType(handoff.mealType);
+        setCart((prev) => {
+          let next = prev;
+          for (const line of handoff.lines) {
+            next = mergeCartLineIntoMap(next, line);
+          }
+          return next;
+        });
+        setCartExpanded(true);
+        showToast("スキャンからカートに追加しました");
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [userId, showToast])
+  );
 
   useEffect(() => {
     if (!toast) return;

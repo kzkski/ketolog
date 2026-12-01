@@ -79,6 +79,11 @@ export type BarcodeQuickConfirmSheetProps = {
     grams: number;
     selectedOwnMenu: OwnBarcodeMenuMatch | null;
   }) => void | Promise<void>;
+  onAddToCart: (input: {
+    mealType: MealType;
+    grams: number;
+    selectedOwnMenu: OwnBarcodeMenuMatch | null;
+  }) => void | Promise<void>;
 };
 
 export function BarcodeQuickConfirmSheet({
@@ -91,6 +96,7 @@ export function BarcodeQuickConfirmSheet({
   onClose,
   onRescan,
   onConfirm,
+  onAddToCart,
 }: BarcodeQuickConfirmSheetProps) {
   const [meal, setMeal] = useState<MealType>(() =>
     getMealTypeForTimeZone(new Date(), "Asia/Tokyo")
@@ -121,19 +127,31 @@ export function BarcodeQuickConfirmSheet({
       ? (selectedOwnMenu?.restaurant_name ?? "—")
       : "スナップショット記録";
 
-  const handleConfirm = useCallback(() => {
+  const parseAndValidate = useCallback(() => {
     const grams = parseGrams(gramsStr);
     if (grams == null || grams <= 0) {
       setFormError("分量（g）は正の数で入力してください");
-      return;
+      return null;
     }
     if (prefill.source === "own_menu_item" && !selectedOwnMenu) {
       setFormError("記録するメニューを選んでください");
-      return;
+      return null;
     }
     setFormError(null);
-    void onConfirm({ mealType: meal, grams, selectedOwnMenu });
-  }, [gramsStr, meal, onConfirm, prefill.source, selectedOwnMenu]);
+    return { mealType: meal, grams, selectedOwnMenu };
+  }, [gramsStr, meal, prefill.source, selectedOwnMenu]);
+
+  const handleConfirm = useCallback(() => {
+    const input = parseAndValidate();
+    if (!input) return;
+    void onConfirm(input);
+  }, [onConfirm, parseAndValidate]);
+
+  const handleAddToCart = useCallback(() => {
+    const input = parseAndValidate();
+    if (!input) return;
+    void onAddToCart(input);
+  }, [onAddToCart, parseAndValidate]);
 
   const gramsDraftNum = Number.parseFloat(gramsStr.replace(/,/g, ""));
   const gramsForHalve =
@@ -238,6 +256,14 @@ export function BarcodeQuickConfirmSheet({
                 ) : (
                   <Text style={styles.primaryBtnText}>{recordLabel}</Text>
                 )}
+              </Pressable>
+
+              <Pressable
+                onPress={handleAddToCart}
+                disabled={busy || loading}
+                style={[styles.cartBtn, (busy || loading) && styles.primaryBtnDisabled]}
+              >
+                <Text style={styles.cartBtnText}>カートに入れる</Text>
               </Pressable>
 
               <View style={styles.secondaryRow}>
@@ -354,6 +380,16 @@ const styles = StyleSheet.create({
   },
   primaryBtnDisabled: { opacity: 0.55 },
   primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  cartBtn: {
+    marginTop: 8,
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: "rgba(16,185,129,0.08)",
+  },
+  cartBtnText: { color: COLORS.primary, fontSize: 16, fontWeight: "700" },
   secondaryRow: { alignItems: "center", marginTop: 4 },
   secondaryBtn: { paddingVertical: 10, paddingHorizontal: 16 },
   secondaryBtnText: { color: COLORS.textMuted, fontSize: 14 },

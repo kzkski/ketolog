@@ -3,14 +3,20 @@ import {
   buildPeriodEnergyMetrics,
   classifyRedsBand,
   dasStorageDateToActivityDate,
+  garminEnergyToDasRows,
+  garminEnergyToTrainingBurnRows,
   indexDasByActivityDate,
+  parseGarminEnergyRow,
+  resolveEnergyBurnSources,
   jstNoonUtcMs,
   resolveFfmKgForDate,
   sumEeeByDate,
   type BodyCompRow,
   type DailyIntake,
   type DasRow,
+  type GarminEnergyRow,
   type TrainingBurnRow,
+  type TrainingLogBurnRow,
 } from "./energy-availability";
 
 describe("dasStorageDateToActivityDate", () => {
@@ -306,5 +312,100 @@ describe("buildPeriodEnergyMetrics", () => {
     expect(result.dailyEa[0]?.eee_kcal).toBe(0);
     expect(result.dailyEa[0]?.ea).toBeCloseTo(40, 5);
     expect(result.summary.redsBand).toBe("green");
+  });
+});
+
+describe("Garmin energy (garmin_energy RPC)", () => {
+  const g = (over: Partial<GarminEnergyRow> & { date: string }): GarminEnergyRow => ({
+    finalized: true,
+    total_kcal: 2500,
+    active_kcal: 900,
+    bmr_kcal: 1600,
+    activity_count: 0,
+    activity_kcal: 0,
+    activity_active_kcal: 0,
+    ...over,
+  });
+
+  it("parseGarminEnergyRow coerces numeric strings and nulls", () => {
+    expect(
+      parseGarminEnergyRow({
+        date: "2026-12-01",
+        finalized: true,
+        total_kcal: "2500",
+        active_kcal: null,
+        bmr_kcal: 1600,
+        activity_count: 2,
+        activity_kcal: "700.5",
+        activity_active_kcal: null,
+      })
+    ).toEqual({
+      date: "2026-12-01",
+      finalized: true,
+      total_kcal: 2500,
+      active_kcal: null,
+      bmr_kcal: 1600,
+      activity_count: 2,
+      activity_kcal: 700.5,
+      activity_active_kcal: 0,
+    });
+  });
+
+  it("garminEnergyToDasRows shifts to storage date and drops unfinalized / missing days", () => {
+    const das = garminEnergyToDasRows([
+      g({ date: "2026-12-01" }),
+      g({ date: "2026-12-02", active_kcal: null }),
+      g({ date: "2026-12-03", finalized: false }),
+    ]);
+    expect(das).toEqual([
+      { date: "2026-12-02", basal_calories_kcal: 1600, active_calories_kcal: 900 },
+    ]);
+    // 既存の索引で活動日に戻る
+    expect(indexDasByActivityDate(das).get("2026-12-01")).toEqual({ basal: 1600, active: 900 });
+  });
+
+  it("garminEnergyToTrainingBurnRows keeps only days with activities", () => {
+    expect(
+      garminEnergyToTrainingBurnRows([
+        g({ date: "2026-12-01", activity_count: 2, activity_kcal: 800 }),
+        g({ date: "2026-12-02" }),
+      ])
+    ).toEqual([{ date: "2026-12-01", calories_burned: 800 }]);
+  });
+
+  it("resolveEnergyBurnSources prefers Garmin and keeps non-Garmin training rows", () => {
+    const legacyTraining: TrainingLogBurnRow[] = [
+      { date: "2026-12-01", calories_burned: 790, data_source: "garmin" },
+      { date: "2026-12-01", calories_burned: 120, data_source: "life_fitness" },
+    ];
+    const r = resolveEnergyBurnSources({
+      garminRows: [g({ date: "2026-12-01", activity_count: 1, activity_kcal: 800 })],
+      legacyDasRows: [{ date: "2026-12-02", basal_calories_kcal: 1, active_calories_kcal: 1 }],
+      legacyTrainingRows: legacyTraining,
+    });
+    expect(r.source).toBe("garmin");
+    expect(r.dasRows).toEqual([
+      { date: "2026-12-02", basal_calories_kcal: 1600, active_calories_kcal: 900 },
+    ]);
+    expect(sumEeeByDate(r.trainingRows).get("2026-12-01")).toBe(920);
+  });
+
+  it("resolveEnergyBurnSources falls back to legacy on error or empty Garmin result", () => {
+    const legacyDas: DasRow[] = [
+      { date: "2026-12-02", basal_calories_kcal: 1500, active_calories_kcal: 500 },
+    ];
+    const legacyTraining: TrainingLogBurnRow[] = [
+      { date: "2026-12-01", calories_burned: 300, data_source: "garmin" },
+    ];
+    for (const garminRows of [null, [], [g({ date: "2026-12-01", total_kcal: null })]]) {
+      const r = resolveEnergyBurnSources({
+        garminRows,
+        legacyDasRows: legacyDas,
+        legacyTrainingRows: legacyTraining,
+      });
+      expect(r.source).toBe("legacy");
+      expect(r.dasRows).toBe(legacyDas);
+      expect(r.trainingRows).toEqual([{ date: "2026-12-01", calories_burned: 300 }]);
+    }
   });
 });

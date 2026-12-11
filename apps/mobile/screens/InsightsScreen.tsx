@@ -47,8 +47,7 @@ import {
 } from "../lib/fetch-insights-food-log-mobile";
 import {
   fetchInsightsBodyCompForDateRange,
-  fetchInsightsDasForDateRange,
-  fetchInsightsTrainingBurnForDateRange,
+  fetchInsightsEnergyBurnForDateRange,
 } from "../lib/fetch-insights-energy-mobile";
 import { shareUtf8JsonFile } from "../lib/share-json-mobile";
 import { InsightsPfcChart } from "../components/InsightsPfcChart";
@@ -164,7 +163,7 @@ export function InsightsScreen() {
               nextEnd,
               mealTypes
             );
-      const [foodResult, energyFoodResult, snapResult, dasResult, trainingResult, bodyResult] =
+      const [foodResult, energyFoodResult, snapResult, burnResult, bodyResult] =
         await Promise.all([
           foodPromise,
           energyFoodPromise,
@@ -174,8 +173,7 @@ export function InsightsScreen() {
             nextStart,
             nextEnd
           ),
-          fetchInsightsDasForDateRange(supabase, userId, nextStart, nextEnd),
-          fetchInsightsTrainingBurnForDateRange(supabase, userId, nextStart, nextEnd),
+          fetchInsightsEnergyBurnForDateRange(supabase, userId, nextStart, nextEnd),
           fetchInsightsBodyCompForDateRange(supabase, userId, nextStart, nextEnd),
         ]);
       setLoading(false);
@@ -191,12 +189,8 @@ export function InsightsScreen() {
         setError(snapResult.error);
         return;
       }
-      if (dasResult.error) {
-        setError(dasResult.error);
-        return;
-      }
-      if (trainingResult.error) {
-        setError(trainingResult.error);
+      if (burnResult.error) {
+        setError(burnResult.error);
         return;
       }
       if (bodyResult.error) {
@@ -210,8 +204,8 @@ export function InsightsScreen() {
       setEntries(foodResult.entries);
       setEnergyEntries(energyFoodResult.entries);
       setSnapshots(snapResult.snapshots);
-      setDasRows(dasResult.rows);
-      setTrainingRows(trainingResult.rows);
+      setDasRows(burnResult.dasRows);
+      setTrainingRows(burnResult.trainingRows);
       setBodyCompRows(bodyResult.rows);
       setExpanded(new Set());
     },

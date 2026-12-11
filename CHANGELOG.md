@@ -10,11 +10,20 @@
 
 ## [Unreleased]
 
+## [1.77.0] - 2026-12-11
+
+### Added
+
+- **DB / Garmin Personal API**: Garmin Connect の公式 Personal API を Supabase から直接読む関数 `garmin_daily`（HRV・睡眠・Body Battery・日次消費・VO2max・自前 ACWR）、`garmin_activities`（アクティビティ＋RPE 等の注釈＋sRPE）、`garmin_energy`（インサイト用の日次消費）を追加。Garmin データを DB に貯めずに都度取得する構成への移行の第一段階。
+- **DB / activity_annotation**: Garmin アクティビティ ID をキーにした注釈テーブル（RPE・体調メモ等）と `upsert_activity_annotation` RPC を追加。既存の `training_log` の注釈をコピー（`training_log` は変更なし）。
+
+### Changed
+
+- **Web / Mobile インサイト**: 「期間カロリー収支・EA」の消費側（基礎・活動代謝、運動消費）を `garmin_energy` から取得するように変更。Garmin から取れない場合は従来の保存データで表示する。
+
 ### Fixed
 
 - **DB / daily_log**: `public.daily_log` ビューを `security_invoker` に変更し、`anon` の過剰 GRANT を剥奪、`authenticated` は SELECT のみに制限した。SECURITY DEFINER による RLS バイパス（他ユーザーの日次集計が見える問題）を解消（[MyVitalRelay#14](https://github.com/kzkski/MyVitalRelay/issues/14)）。
-
-### Changed
 
 ## [1.76.0] - 2026-12-01
 

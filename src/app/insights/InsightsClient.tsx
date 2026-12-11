@@ -29,10 +29,9 @@ import {
 } from "@/lib/insights-pfc-ratio-storage";
 import {
   getInsightsBodyCompForDateRange,
-  getInsightsDasForDateRange,
+  getInsightsEnergyBurnForDateRange,
   getInsightsFoodLogForDateRange,
   getInsightsPfcTargetSnapshotsForDateRange,
-  getInsightsTrainingBurnForDateRange,
 } from "./actions";
 import { PeriodEnergySection } from "./_components/PeriodEnergySection";
 import { MEAL_LABELS, MEAL_TAB_STYLES, MEAL_TYPES } from "@/lib/constants/meal";
@@ -216,13 +215,12 @@ export default function InsightsClient({
       mealTypes == null
         ? energyFoodPromise
         : getInsightsFoodLogForDateRange(nextStart, nextEnd, mealTypes);
-    const [foodResult, energyFoodResult, snapResult, dasResult, trainingResult, bodyResult] =
+    const [foodResult, energyFoodResult, snapResult, burnResult, bodyResult] =
       await Promise.all([
         foodPromise,
         energyFoodPromise,
         getInsightsPfcTargetSnapshotsForDateRange(nextStart, nextEnd),
-        getInsightsDasForDateRange(nextStart, nextEnd),
-        getInsightsTrainingBurnForDateRange(nextStart, nextEnd),
+        getInsightsEnergyBurnForDateRange(nextStart, nextEnd),
         getInsightsBodyCompForDateRange(nextStart, nextEnd),
       ]);
     setLoading(false);
@@ -238,12 +236,8 @@ export default function InsightsClient({
       setError(snapResult.error);
       return;
     }
-    if (dasResult.error) {
-      setError(dasResult.error);
-      return;
-    }
-    if (trainingResult.error) {
-      setError(trainingResult.error);
+    if (burnResult.error) {
+      setError(burnResult.error);
       return;
     }
     if (bodyResult.error) {
@@ -257,8 +251,8 @@ export default function InsightsClient({
     setEntries(foodResult.entries);
     setEnergyEntries(energyFoodResult.entries);
     setSnapshots(snapResult.snapshots);
-    setDasRows(dasResult.rows);
-    setTrainingRows(trainingResult.rows);
+    setDasRows(burnResult.dasRows);
+    setTrainingRows(burnResult.trainingRows);
     setBodyCompRows(bodyResult.rows);
     setExpanded(new Set());
   }

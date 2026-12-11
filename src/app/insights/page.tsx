@@ -3,10 +3,9 @@ import { getSupabaseAuthForRequest } from "@/lib/supabase/request-auth";
 import { getPresetRange, getTodayJstDate } from "@/lib/insights";
 import {
   getInsightsBodyCompForDateRange,
-  getInsightsDasForDateRange,
+  getInsightsEnergyBurnForDateRange,
   getInsightsFoodLogForDateRange,
   getInsightsPfcTargetSnapshotsForDateRange,
-  getInsightsTrainingBurnForDateRange,
 } from "./actions";
 import InsightsClient from "./InsightsClient";
 
@@ -16,22 +15,20 @@ export default async function InsightsPage() {
 
   const today = getTodayJstDate();
   const initialRange = getPresetRange(today, 7);
-  const [foodResult, snapResult, dasResult, trainingResult, bodyResult] =
-    await Promise.all([
-      getInsightsFoodLogForDateRange(initialRange.start, initialRange.end),
-      getInsightsPfcTargetSnapshotsForDateRange(initialRange.start, initialRange.end),
-      getInsightsDasForDateRange(initialRange.start, initialRange.end),
-      getInsightsTrainingBurnForDateRange(initialRange.start, initialRange.end),
-      getInsightsBodyCompForDateRange(initialRange.start, initialRange.end),
-    ]);
+  const [foodResult, snapResult, burnResult, bodyResult] = await Promise.all([
+    getInsightsFoodLogForDateRange(initialRange.start, initialRange.end),
+    getInsightsPfcTargetSnapshotsForDateRange(initialRange.start, initialRange.end),
+    getInsightsEnergyBurnForDateRange(initialRange.start, initialRange.end),
+    getInsightsBodyCompForDateRange(initialRange.start, initialRange.end),
+  ]);
 
   return (
     <InsightsClient
       initialEntries={foodResult.entries}
       initialEnergyEntries={foodResult.entries}
       initialSnapshots={snapResult.snapshots}
-      initialDasRows={dasResult.rows}
-      initialTrainingRows={trainingResult.rows}
+      initialDasRows={burnResult.dasRows}
+      initialTrainingRows={burnResult.trainingRows}
       initialBodyCompRows={bodyResult.rows}
       today={today}
     />

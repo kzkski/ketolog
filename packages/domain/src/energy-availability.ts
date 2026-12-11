@@ -279,3 +279,103 @@ export function buildPeriodEnergyMetrics(input: {
     dailyEa,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Garmin Personal API（RPC garmin_energy）からの消費カロリー
+// ---------------------------------------------------------------------------
+
+/** RPC `garmin_energy` の 1 行。date は活動日（JST）。 */
+export type GarminEnergyRow = {
+  date: string;
+  /** その日が JST で終わっているか（false の日の total/active/bmr は途中値） */
+  finalized: boolean;
+  total_kcal: number | null;
+  active_kcal: number | null;
+  bmr_kcal: number | null;
+  activity_count: number;
+  /** アクティビティ消費の合計（Garmin `calories`、BMR 込み。旧 training_log.calories_burned と同じ定義） */
+  activity_kcal: number;
+  /** アクティビティ消費からBMR分を除いた合計（`calories - bmrCalories`） */
+  activity_active_kcal: number;
+};
+
+/** training_log の行（legacy 経路用。data_source で Garmin 由来かを判定する） */
+export type TrainingLogBurnRow = TrainingBurnRow & { data_source: string | null };
+
+export type EnergyBurnSource = "garmin" | "legacy";
+
+function numOrNull(v: unknown): number | null {
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** RPC の生の行（PostgREST の JSON）を型付きに変換する */
+export function parseGarminEnergyRow(row: Record<string, unknown>): GarminEnergyRow {
+  return {
+    date: String(row.date),
+    finalized: row.finalized === true,
+    total_kcal: numOrNull(row.total_kcal),
+    active_kcal: numOrNull(row.active_kcal),
+    bmr_kcal: numOrNull(row.bmr_kcal),
+    activity_count: numOrNull(row.activity_count) ?? 0,
+    activity_kcal: numOrNull(row.activity_kcal) ?? 0,
+    activity_active_kcal: numOrNull(row.activity_active_kcal) ?? 0,
+  };
+}
+
+/**
+ * garmin_energy → DasRow。既存の収支計算（DAS 格納日 = 活動日 D+1 の規約）にそのまま渡せるよう、
+ * 格納日へ +1 日して返す。確定していない日（当日）と、kcal が取れていない日は除外する。
+ */
+export function garminEnergyToDasRows(rows: GarminEnergyRow[]): DasRow[] {
+  return rows
+    .filter((r) => r.finalized && r.active_kcal != null && r.bmr_kcal != null)
+    .map((r) => ({
+      date: addDaysJst(r.date, 1),
+      basal_calories_kcal: r.bmr_kcal,
+      active_calories_kcal: r.active_kcal,
+    }));
+}
+
+/** garmin_energy → TrainingBurnRow（活動日キー）。アクティビティのない日は除外。 */
+export function garminEnergyToTrainingBurnRows(rows: GarminEnergyRow[]): TrainingBurnRow[] {
+  return rows
+    .filter((r) => r.activity_count > 0)
+    .map((r) => ({ date: r.date, calories_burned: r.activity_kcal }));
+}
+
+/**
+ * 消費側の入力を決める。
+ * - garmin_energy が値を返した（= Garmin 連携ユーザーで、API が応答した）→ Garmin を正とする。
+ *   Garmin 以外の training_log 行（例: HealthKit 経由のジム機器）だけは EEE に足す。
+ * - それ以外（RPC エラー・Garmin 未連携ユーザー）→ 従来どおり daily_activity_summary と training_log。
+ */
+export function resolveEnergyBurnSources(input: {
+  garminRows: GarminEnergyRow[] | null;
+  legacyDasRows: DasRow[];
+  legacyTrainingRows: TrainingLogBurnRow[];
+}): { source: EnergyBurnSource; dasRows: DasRow[]; trainingRows: TrainingBurnRow[] } {
+  const garmin = input.garminRows ?? [];
+  const hasGarmin = garmin.some((r) => r.total_kcal != null || r.activity_count > 0);
+  const strip = (r: TrainingLogBurnRow): TrainingBurnRow => ({
+    date: r.date,
+    calories_burned: r.calories_burned,
+  });
+
+  if (!hasGarmin) {
+    return {
+      source: "legacy",
+      dasRows: input.legacyDasRows,
+      trainingRows: input.legacyTrainingRows.map(strip),
+    };
+  }
+  return {
+    source: "garmin",
+    dasRows: garminEnergyToDasRows(garmin),
+    trainingRows: [
+      ...garminEnergyToTrainingBurnRows(garmin),
+      ...input.legacyTrainingRows.filter((r) => r.data_source !== "garmin").map(strip),
+    ],
+  };
+}

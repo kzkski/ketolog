@@ -30,7 +30,8 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # v3 は config.toml の [inbucket] を拒否し、repair / push の既定ターゲットも変わるため v2 系に固定する
+          version: 2.122.0
 
       - name: Pre-migration full backup
         env:
